@@ -31,7 +31,7 @@ git clone https://github.com/dbeaver/team-edition-deploy.git
       - Navigate to `team-edition-deploy/AWS/ecs-fargate`  
       - Open `variables.tf` file.  
       - Change variable `rds_db` to `true`.
-       - Set `rds_db_version` to a PostgreSQL engine version. The example selects 18 for new RDS databases.  
+       - Set `rds_db_version` to a PostgreSQL engine version. The example selects 18 for new RDS databases.
       - Set the credentials for database in `cloudbeaver-db-env`. By default it is `postgres`.
 
 6. Configure the deployment in `variables.tf` file as follows:  
