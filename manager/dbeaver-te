@@ -219,44 +219,16 @@ checkCloudBeaverUpdateVersion() {
 
 TEAM_EDITION_STATUS=false
 checkCloudBeaverStatus() {
-	local url="https://localhost/"
-	local url_pattern='^https://[a-zA-Z0-9]([a-zA-Z0-9.-]*[a-zA-Z0-9])?(:443)?([/?#][^[:space:]]*)?$'
-	local budget=${1:-10}
-	local deadline=$((SECONDS + (budget < 10 ? budget : 10)))
-	local response remaining redirects
-
 	TEAM_EDITION_STATUS=false
-	CB_STATUS_RESULT=""
-	for ((redirects = 0; redirects <= 5; redirects++)); do
-		[[ "$url" =~ $url_pattern ]] || return 0
-		remaining=$((deadline - SECONDS))
-		[ "$remaining" -gt 0 ] || return 0
-
-		# Keep every request local while preserving the URL host and TLS SNI.
-		if ! response=$(curl -q --silent --insecure --head \
-			--noproxy '*' --proto '=https' \
-			--connect-to ':443:127.0.0.1:443' \
-			--connect-timeout 3 --max-time "$remaining" \
-			--output /dev/null --write-out '%{http_code}\n%{redirect_url}' \
-			"$url" 2>/dev/null); then
-			return 0
-		fi
-
-		CB_STATUS_RESULT=${response%%$'\n'*}
-		case "$CB_STATUS_RESULT" in
-			200)
-				TEAM_EDITION_STATUS=true
-				return 0
-				;;
-			301|302|303|307|308)
-				url=${response#*$'\n'}
-				;;
-			*)
-				return 0
-				;;
-		esac
-	done
-	return 0
+	# Keep redirects local while preserving the URL host and TLS SNI.
+	if CB_STATUS_RESULT=$(curl -q --silent --insecure --head --location \
+		--noproxy '*' --proto '=https' --proto-redir '=https' \
+		--connect-to '::127.0.0.1:443' --max-redirs 5 \
+		--connect-timeout 3 --max-time 10 \
+		--output /dev/null --write-out '%{http_code}' https://localhost/) \
+		&& [ "$CB_STATUS_RESULT" == "200" ]; then
+		TEAM_EDITION_STATUS=true
+	fi
 }
 
 
@@ -273,16 +245,17 @@ startCloudbeaver() {
 			--remove-orphans \
 			--pull always
 
-		local status_deadline=$((SECONDS + 300))
-		while [ "$SECONDS" -lt "$status_deadline" ]
+		TEAM_EDITION_STATUS_RETRY=300
+		until [ $TEAM_EDITION_STATUS_RETRY -lt 0 ]
 		do
-			checkCloudBeaverStatus "$((status_deadline - SECONDS))"
+			checkCloudBeaverStatus
 			if [ "$TEAM_EDITION_STATUS" == true ]
 			then
 				echo -e "\nDBeaver Team Edition Server started."
 				break
 			fi
 			echo -n "."
+			let "TEAM_EDITION_STATUS_RETRY-=1"
 			sleep 1
 		done
 	else
@@ -331,14 +304,15 @@ rollbackCloudBeaver() {
         up -d \
         --remove-orphans
 
-	local status_deadline=$((SECONDS + 300))
-	while [ "$SECONDS" -lt "$status_deadline" ]; do
-		checkCloudBeaverStatus "$((status_deadline - SECONDS))"
+	TEAM_EDITION_STATUS_RETRY=300
+	until [ $TEAM_EDITION_STATUS_RETRY -lt 0 ]; do
+		checkCloudBeaverStatus
 		if [ "$TEAM_EDITION_STATUS" == true ]; then
 			echo -e "\nDBeaver Team Edition Server started successfully!"
 			return 0
 		fi
 		echo -n "."
+		TEAM_EDITION_STATUS_RETRY=$((TEAM_EDITION_STATUS_RETRY - 1))
 		sleep 1
 	done
 
@@ -474,14 +448,15 @@ updateCloudbeaver() {
 	        --pull always \
 	        || rollbackUpdate "Failed to start the new version"
         
-        local status_deadline=$((SECONDS + 300))
-        while [ "$SECONDS" -lt "$status_deadline" ]; do
-            checkCloudBeaverStatus "$((status_deadline - SECONDS))"
+        TEAM_EDITION_STATUS_RETRY=300
+        until [ $TEAM_EDITION_STATUS_RETRY -lt 0 ]; do
+            checkCloudBeaverStatus
             if [ "$TEAM_EDITION_STATUS" == true ]; then
                 echo -e "\nDBeaver Team Edition Server started successfully!"
                 return 0
             fi
             echo -n "."
+            TEAM_EDITION_STATUS_RETRY=$((TEAM_EDITION_STATUS_RETRY - 1))
             sleep 1
         done
         
