@@ -230,7 +230,7 @@ TEAM_EDITION_STATUS=false
 checkCloudBeaverStatus() {
 	TEAM_EDITION_STATUS=false
 	if CB_STATUS_RESULT=$(curl -q -s -k -I -L --max-time 10 --max-redirs 5 \
-		--connect-to '::127.0.0.1:443' \
+		--noproxy '*' --connect-to '::127.0.0.1:443' \
 		--output /dev/null --write-out '%{http_code}' https://localhost/) \
 		&& [ "$CB_STATUS_RESULT" == "200" ]; then
 		TEAM_EDITION_STATUS=true
