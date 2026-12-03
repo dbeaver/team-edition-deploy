@@ -2,10 +2,14 @@
 
 set -e
 
-if ! command -v curl >/dev/null 2>&1; then
-	echo "Error: curl is not installed. Install curl and try again." >&2
-	exit 127
-fi
+case "${1:-}" in
+	start|stop|update)
+		if ! command -v curl >/dev/null 2>&1; then
+			echo "Error: curl is not installed. Install curl and try again." >&2
+			exit 127
+		fi
+		;;
+esac
 
 ARG="$1"
 TEAM_EDITION_BASE_DIR="/opt/dbeaver-team-server/team-edition-deploy"
@@ -226,6 +230,7 @@ TEAM_EDITION_STATUS=false
 checkCloudBeaverStatus() {
 	TEAM_EDITION_STATUS=false
 	if CB_STATUS_RESULT=$(curl -q -s -k -I -L --max-time 10 --max-redirs 5 \
+		--connect-to '::127.0.0.1:443' \
 		--output /dev/null --write-out '%{http_code}' https://localhost/) \
 		&& [ "$CB_STATUS_RESULT" == "200" ]; then
 		TEAM_EDITION_STATUS=true
