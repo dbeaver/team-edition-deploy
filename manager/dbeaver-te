@@ -2,6 +2,11 @@
 
 set -e
 
+if ! command -v curl >/dev/null 2>&1; then
+	echo "Error: curl is not installed. Install curl and try again." >&2
+	exit 127
+fi
+
 ARG="$1"
 TEAM_EDITION_BASE_DIR="/opt/dbeaver-team-server/team-edition-deploy"
 TEAM_EDITION_COMPOSE_DIR="$TEAM_EDITION_BASE_DIR/compose/cbte"
@@ -220,11 +225,7 @@ checkCloudBeaverUpdateVersion() {
 TEAM_EDITION_STATUS=false
 checkCloudBeaverStatus() {
 	TEAM_EDITION_STATUS=false
-	# Keep redirects local while preserving the URL host and TLS SNI.
-	if CB_STATUS_RESULT=$(curl -q --silent --insecure --head --location \
-		--noproxy '*' --proto '=https' --proto-redir '=https' \
-		--connect-to '::127.0.0.1:443' --max-redirs 5 \
-		--connect-timeout 3 --max-time 10 \
+	if CB_STATUS_RESULT=$(curl -q -s -k -I -L --max-time 10 --max-redirs 5 \
 		--output /dev/null --write-out '%{http_code}' https://localhost/) \
 		&& [ "$CB_STATUS_RESULT" == "200" ]; then
 		TEAM_EDITION_STATUS=true
