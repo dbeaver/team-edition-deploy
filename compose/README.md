@@ -21,7 +21,7 @@ orchestrators.
 - Minimum 50GB storage, > 100GB recommended
 - Git
 - An OCI container management tool such as Docker or Podman
-- Docker Compose v2 **version 2.10 or above** or Podman Compose
+- Docker Compose v2 **version 2.10 or above** or Podman Compose **version 1.4.1 or above**
     - If you install `docker-compose-plugin`, make sure to use the `docker compose` command instead of `docker-compose`.
 
 Ensure all TCP ports from the below list are available in your network stack.
@@ -111,6 +111,19 @@ Web interface: open your browser and navigate to `https://<your-domain>` or `htt
 The first time you open it, you’ll be taken straight to the Admin Panel.
 
 [Desktop client](https://dbeaver.com/download/team-edition/): when you launch the DBeaver Team Edition desktop app, use the same URL (`https://<your-domain>` or `http://<server-ip>:<port>`) to connect to the server.
+
+### Server time zone
+
+Set `TZ` in `compose/cbte/.env` to an IANA time zone, for example `TZ=Europe/Berlin`.
+The default is `UTC` when `TZ` is unset or empty. This sets the `cloudbeaver-te`
+server time zone, not a per-user date display format or the database server time zone.
+Other Team Edition services are unchanged.
+An explicit `-Duser.timezone` in `JAVA_TOOL_OPTIONS` overrides `TZ` for Java.
+
+From `compose/cbte`, apply the change with `docker compose up -d --no-deps --force-recreate cloudbeaver-te`.
+For host networking, add `-f docker-compose-nethost.yml`; for Podman, use
+`podman-compose -f podman-compose.yml up -d --no-deps --force-recreate cloudbeaver-te`.
+Keep your existing `.env` during updates to preserve this setting.
 
 ### Stopping the cluster
 `docker-compose down`
@@ -223,10 +236,22 @@ Manager installation:
 
 Now you can use `dbeaver-te` command to start manager.
 
-For detailed instructions on how to use the script manager, refer to [manager doucmentation](../manager/README.md).
+See the [manager documentation](../manager/README.md). If you use `dbeaver-te` to manage updates, use the full image tag that matches the deployment Git tag. The rolling-tag instructions below are for manual Compose updates.
 
 
 ## Version update procedure
+
+**Upgrading PostgreSQL for existing deployments:** Without `PG_VERSION`, existing deployments keep using PostgreSQL 14. Keep your existing `.env`. Do not replace it with `.env.example`. Do not set `PG_VERSION=18` for an existing `metadata_data` volume. Changing the image does not upgrade the data.
+
+To move an existing database to PostgreSQL 18:
+
+1. You must create and verify a full logical backup of your database yourself.
+2. Stop the cluster without removing its volumes. Do not use `docker compose down -v`.
+3. Attach a new empty PostgreSQL volume. Keep the old volume and all other deployment volumes.
+4. Set `PG_VERSION=18` in the existing `.env`, and start only PostgreSQL.
+5. Restore the backup before starting the application.
+
+Until you complete this migration, keep `PG_VERSION` set to the version that matches your existing volume.
 
 ### Standard update procedure (recommended)
 
@@ -234,8 +259,8 @@ For detailed instructions on how to use the script manager, refer to [manager do
 2. Stop the cluster: `docker-compose down` or `docker compose down`
 3. Update your deployment files:
    - Fetch latest changes: `git fetch`
-   - Switch to the branch for the version you're updating to: `git checkout <version>` (e.g., `git checkout 26.2.0`)
-   - Change value of `CLOUDBEAVER_VERSION_TAG` in `.env` with a preferred version (skip if tag `latest` is set)
+   - Switch to the deployment branch or exact Git tag, for example `git checkout 26.3.0`.
+   - In `.env`, set `CLOUDBEAVER_VERSION_TAG=26.3` for the newest image in the 26.3 release line, or use a full image tag such as `26.3.0.1` to pin an exact release. `26.3` is an image tag, not a Git ref.
 4. Pull new docker images: `docker-compose pull` or `docker compose pull`
 5. Start the cluster: `docker-compose up -d` or `docker compose up -d`
 
@@ -244,9 +269,9 @@ For detailed instructions on how to use the script manager, refer to [manager do
 If you are not updating across major version boundaries and don't need configuration changes:
 
 1. Navigate to `team-edition-deploy/compose/cbte`
-2. Change value of `CLOUDBEAVER_VERSION_TAG` in `.env` with a preferred version. Go to next step if tag `latest` is set.
-3. Pull new docker images: `docker-compose pull` or `docker compose pull`  
-4. Restart cluster: `docker-compose up -d` or `docker compose up -d`
+2. Update `CLOUDBEAVER_VERSION_TAG` in `.env` if you want a different tag. Leave it as `26.3` to stay on that release line.
+3. Pull the new images even if the tag hasn’t changed: `docker-compose pull` or `docker compose pull`.
+4. Recreate the containers with the pulled images: `docker-compose up -d` or `docker compose up -d`. A plain restart does not replace the images.
 
 **Note:** The standard procedure using `docker-compose down` is recommended because it ensures clean container replacement, especially when service names or configurations change between versions.
 
