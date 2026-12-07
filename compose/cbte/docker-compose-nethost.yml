@@ -32,7 +32,7 @@ services:
       - cloudbeaver-tm
   kafka:
     restart: unless-stopped
-    image: ${IMAGE_SOURCE:-dbeaver}/cloudbeaver-kafka:3.9
+    image: ${IMAGE_SOURCE:-dbeaver}/cloudbeaver-kafka:4.3
     network_mode: host
     environment:
       - KAFKA_CFG_CONTROLLER_QUORUM_VOTERS=0@127.0.0.1:9093
@@ -41,7 +41,7 @@ services:
 
   postgres:
     restart: unless-stopped
-    image: ${IMAGE_SOURCE:-dbeaver}/cloudbeaver-postgres:14
+    image: ${IMAGE_SOURCE:-dbeaver}/cloudbeaver-postgres:${PG_VERSION:-14}
     volumes:
       - metadata_data:/var/lib/postgresql/data
     environment:
@@ -94,6 +94,7 @@ services:
     environment:
       - CLOUDBEAVER_DC_SERVER_URL=http://127.0.0.1:8970/dc
       - NETWORK_MODE=host
+      - TZ=${TZ:-UTC}
       - JAVA_TOOL_OPTIONS=${JAVA_TOOL_OPTIONS:-}
     expose:
       - ${CLOUDBEAVER_WEB_SERVER_PORT:-8978}
@@ -152,4 +153,3 @@ services:
     depends_on:
       - cloudbeaver-dc
     network_mode: host
-
