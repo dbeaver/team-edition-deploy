@@ -52,10 +52,21 @@ runLogged() {
 	return "$code"
 }
 
+# Log the last unique errors of a container. Its logs are lost when it is removed.
+logContainerErrors() {
+	local line
+	while IFS= read -r line; do
+		logEvent container_error "service=$2 message=$(maskSecrets "$line")"
+	done < <(timeout 10 docker logs --tail 500 "$1" 2>&1 \
+		| grep -E 'ERROR|FATAL|\[emerg\]|OutOfMemoryError|^Caused by:' \
+		| sed -E 's/^[0-9][0-9:. -]+(UTC )?//' | cut -c1-500 \
+		| tac | awk '!seen[$0]++' | head -n 5 | tac)
+}
+
 # Log selected container state. Full inspect output contains secrets.
 logContainers() {
 	[ "$LOG_ENABLED" = true ] || return 0
-	local ids state line
+	local ids state id line
 	local -a container_ids
 	if ! ids=$(timeout 10 docker compose -f "$TEAM_EDITION_COMPOSE_DIR/$COMPOSE_FILE" \
 		--env-file "$TEAM_EDITION_COMPOSE_DIR/.env" \
@@ -68,8 +79,14 @@ logContainers() {
 		return 0
 	fi
 	mapfile -t container_ids <<< "$ids"
-	if state=$(timeout 10 docker inspect --format 'service={{index .Config.Labels "com.docker.compose.service"}} image={{.Config.Image}} status={{.State.Status}} exit_code={{.State.ExitCode}} oom={{.State.OOMKilled}} restarts={{.RestartCount}} health={{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "${container_ids[@]}" 2>/dev/null); then
-		while IFS= read -r line; do logEvent container "$line"; done <<< "$state"
+	if state=$(timeout 10 docker inspect --format '{{.ID}} service={{index .Config.Labels "com.docker.compose.service"}} image={{.Config.Image}} status={{.State.Status}} exit_code={{.State.ExitCode}} oom={{.State.OOMKilled}} restarts={{.RestartCount}} health={{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "${container_ids[@]}" 2>/dev/null); then
+		while read -r id line; do
+			logEvent container "$line"
+			if [[ ! "$line" =~ \ exit_code=0\ .*\ restarts=0\  ]]; then
+				line="${line#service=}"
+				logContainerErrors "$id" "${line%% *}"
+			fi
+		done <<< "$state"
 	else
 		logEvent containers_unavailable
 	fi
