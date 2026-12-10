@@ -25,18 +25,6 @@ logEvent() {
 	fi
 }
 
-# Hide secret values from .env and credentials in URLs.
-maskSecrets() {
-	local text="$1" line
-	[ -r "$TEAM_EDITION_COMPOSE_DIR/.env" ] || return 0
-	while IFS= read -r line || [ -n "$line" ]; do
-		if [[ "$line" =~ ^[A-Za-z0-9_]*(PASSWORD|SECRET|TOKEN|KEY)[A-Za-z0-9_]*=[\"\']?([^\"\']+) ]]; then
-			text="${text//"${BASH_REMATCH[2]}"/***}"
-		fi
-	done < "$TEAM_EDITION_COMPOSE_DIR/.env"
-	sed -E 's#://[^/@ ]+@#://***@#g; s#((password|secret|token|key)[a-z0-9_]*=)[^ ]+#\1***#Ig' <<< "$text"
-}
-
 # Run a command and log the last lines of its stderr if it fails.
 runLogged() {
 	local code=0 text
@@ -48,7 +36,7 @@ runLogged() {
 			printf '%s\n' "$line"
 		done | tail -n 5; exit "${PIPESTATUS[0]}") || code=$?
 	} 3>&1 4>&2
-	[ "$code" -eq 0 ] || logEvent error "exit_code=$code message=$(maskSecrets "${text//[$'\r\n']/ }")"
+	[ "$code" -eq 0 ] || logEvent error "exit_code=$code message=${text//[$'\r\n']/ }"
 	return "$code"
 }
 
@@ -56,7 +44,7 @@ runLogged() {
 logContainerErrors() {
 	local line
 	while IFS= read -r line; do
-		logEvent container_error "service=$2 message=$(maskSecrets "$line")"
+		logEvent container_error "service=$2 message=$line"
 	done < <(timeout 10 docker logs --tail 500 "$1" 2>&1 \
 		| grep -E 'ERROR|FATAL|\[emerg\]|OutOfMemoryError|^Caused by:' \
 		| sed -E 's/^[0-9][0-9:. -]+(UTC )?//' | cut -c1-500 \
