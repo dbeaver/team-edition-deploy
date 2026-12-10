@@ -12,6 +12,33 @@
 
 Enter `dbeaver-te` or `dbeaver-te help` to see the help menu.
 
+### Manager logs
+
+The manager writes operation records to
+`/opt/dbeaver-team-server/logs/dbeaver-te/manager.log` for the default installation.
+For other installations, the `logs/dbeaver-te` directory is next to the deployment
+repository. Run `dbeaver-te help` to see the exact path, even without a `.env` file.
+
+Each record has a UTC timestamp and an operation ID. Records include command
+names, version checks, backup steps, container start and stop steps, readiness
+checks, rollback steps, duration, and exit codes. Container records include the
+service, image, state, health status, restart count, exit code, and OOM status.
+The manager records container state before destructive steps and after failures.
+
+The log does not contain terminal output, configuration contents, environment
+variables, command arguments, database dumps, certificates, or application logs.
+It does not replace the application logs. Support can use the failed step and
+container state to determine which application logs are needed next.
+
+Only the directory owner can access the log directory. Log files have mode `600`.
+At 5 MiB, the manager rotates the log and keeps up to five previous files.
+Records from concurrent commands use a shared file lock. Logging uses the Linux
+`flock`, `stat`, and `timeout` commands. If logging fails, the manager prints a
+warning and continues the requested operation. Container checks have a timeout.
+
+When you contact support, include `manager.log` and the rotated files for the
+incident time. Review them before sharing. They contain deployment metadata.
+
 The `stop` and `start` commands will help you easily manage the state of the cluster, stop or start it.
 
 ### Configuration
