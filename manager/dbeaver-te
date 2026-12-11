@@ -51,10 +51,10 @@ logContainerErrors() {
 		| tac | awk '!seen[$0]++' | head -n 5 | tac)
 }
 
-# Log selected container state. Full inspect output contains secrets.
+# Log containers that are not healthy, with their last errors. Full inspect output contains secrets.
 logContainers() {
 	[ "$LOG_ENABLED" = true ] || return 0
-	local ids state id line
+	local ids state id line healthy=0
 	local -a container_ids
 	if ! ids=$(timeout 10 docker compose -f "$TEAM_EDITION_COMPOSE_DIR/$COMPOSE_FILE" \
 		--env-file "$TEAM_EDITION_COMPOSE_DIR/.env" \
@@ -69,12 +69,15 @@ logContainers() {
 	mapfile -t container_ids <<< "$ids"
 	if state=$(timeout 10 docker inspect --format '{{.ID}} service={{index .Config.Labels "com.docker.compose.service"}} image={{.Config.Image}} status={{.State.Status}} exit_code={{.State.ExitCode}} oom={{.State.OOMKilled}} restarts={{.RestartCount}} health={{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "${container_ids[@]}" 2>/dev/null); then
 		while read -r id line; do
-			logEvent container "$line"
-			if [[ ! "$line" =~ \ exit_code=0\ .*\ restarts=0\  ]]; then
-				line="${line#service=}"
-				logContainerErrors "$id" "${line%% *}"
+			if [[ "$line" =~ \ status=running\ exit_code=0\ oom=false\ restarts=0\ health=(none|healthy)$ ]]; then
+				healthy=$((healthy + 1))
+				continue
 			fi
+			logEvent container "$line"
+			line="${line#service=}"
+			logContainerErrors "$id" "${line%% *}"
 		done <<< "$state"
+		logEvent containers_healthy "count=$healthy"
 	else
 		logEvent containers_unavailable
 	fi
@@ -85,11 +88,11 @@ finishLogging() {
 	local code=$? stage="$LOG_STAGE"
 	trap - EXIT
 	if [ "$code" -ne 0 ]; then
-		logEvent failure "stage=$stage exit_code=$code"
 		[ -z "${COMPOSE_FILE:-}" ] || logContainers
 		echo "Manager log: $LOG_FILE" >&2
 	fi
-	logEvent finish "exit_code=$code duration_seconds=$((SECONDS - LOG_STARTED))"
+	[ "$code" -eq 0 ] && stage="" || stage=" stage=$stage"
+	logEvent finish "exit_code=$code$stage duration_seconds=$((SECONDS - LOG_STARTED))"
 	exit "$code"
 }
 
@@ -258,7 +261,6 @@ checkCloudBeaverUpdateVersion() {
 		done
 		if [ $TEAM_EDITION_TAG == $LATEST_TAG ]
 		then
-			logEvent update_not_needed
 			echo "Same version already installed. Passing"
 			exit 0
 		fi
@@ -269,7 +271,6 @@ checkCloudBeaverUpdateVersion() {
 				exit 0
 				;;
 			*)
-				logEvent update_cancelled
 				exit 0
 				;;
 		esac
@@ -293,21 +294,18 @@ checkCloudBeaverUpdateVersion() {
 		TEAM_EDITION_NEW_TAG=$LATEST_TAG
 		if [ $TEAM_EDITION_TAG == $TEAM_EDITION_NEW_TAG ]
 		then
-			logEvent update_not_needed
 			echo "Same version already installed. Passing"
 			exit 0
 		fi
 		TEAM_EDITION_UPDATE_AVAILABLE=true
 	else
 		if [[ ! "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-			logEvent version_invalid
 			echo "ERROR: Invalid version format <$1>. Expected format: x.x.x"
 			exit 1
 		fi
 		TEAM_EDITION_NEW_TAG="$1"
 		if [ $TEAM_EDITION_TAG == $TEAM_EDITION_NEW_TAG ]
 		then
-			logEvent update_not_needed
 			echo "Same version already installed. Passing"
 			exit 0
 		fi
@@ -326,7 +324,6 @@ checkCloudBeaverUpdateVersion() {
 				        TEAM_EDITION_UPDATE_AVAILABLE=true
 				        ;;
 				    *)
-				        logEvent update_cancelled
 				        exit 0
 				        ;;
 				esac
@@ -377,8 +374,6 @@ startCloudbeaver() {
 			checkCloudBeaverStatus
 			if [ "$TEAM_EDITION_STATUS" == true ]
 			then
-				logEvent readiness_succeeded "http_code=$CB_STATUS_RESULT"
-				logContainers
 				echo -e "\nDBeaver Team Edition Server started."
 				break
 			fi
@@ -391,7 +386,6 @@ startCloudbeaver() {
 			return 1
 		fi
 	else
-		logEvent already_running
 		echo "DBeaver Team Edition Server already up."
 	fi
 
@@ -455,7 +449,6 @@ rollbackCloudBeaver() {
 		sleep 1
 	done
 
-	logEvent rollback_failed
 	echo -e "ERROR: Failed to start after rollback."
 	printSupportMessage
 	exit 1
@@ -469,7 +462,7 @@ rollbackUpdate() {
 }
 
 updateCloudbeaver() {
-	logEvent update_precheck
+	logEvent version_check
     [ "$(docker ps -a | grep $TEAM_EDITION_IMAGE)" ]
     # Check if update is available
     checkCloudBeaverUpdateVersion "$1" 
@@ -602,8 +595,6 @@ updateCloudbeaver() {
         until [ $TEAM_EDITION_STATUS_RETRY -lt 0 ]; do
             checkCloudBeaverStatus
             if [ "$TEAM_EDITION_STATUS" == true ]; then
-                logEvent update_succeeded "http_code=$CB_STATUS_RESULT"
-                logContainers
                 echo -e "\nDBeaver Team Edition Server started successfully!"
                 return 0
             fi
@@ -722,7 +713,6 @@ restoreBackup(){
     fi
 	
     rm -rf $TEMP_DIR
-    logContainers
     logEvent compose_restart
     runLogged docker compose -f "$TEAM_EDITION_COMPOSE_DIR/$COMPOSE_FILE" down
     runLogged docker compose \
@@ -739,7 +729,6 @@ case $1 in
     ;;
 
   "start")
-		logContainers
 		docker ps -a -q \
 			--filter "name=cbte-cloudbeaver-tm-1"  \
 			--filter "status=exited" | \
