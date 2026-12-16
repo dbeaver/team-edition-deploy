@@ -24,6 +24,8 @@ ingressAnnotations: {}
 
 # Supported ingress controllers: aws-alb, nginx, haproxy
 ingressController: nginx
+# Match controller.ingressClass.name in the F5 NGINX Ingress Controller OSS chart.
+nginxIngressClass: nginx
 # Domain name for ingress endpoint
 cloudbeaverBaseDomain: "cloudbeaver.local"
 # LoadBallancer secure mode. Possible values - http, https
