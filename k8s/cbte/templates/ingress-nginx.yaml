@@ -10,7 +10,7 @@ metadata:
     {{ $key }}: {{ $value | toString | quote }}
     {{- end }}
 spec:
-  ingressClassName: "nginx"
+  ingressClassName: {{ .Values.nginxIngressClass | default "nginx" | quote }}
 {{- if eq "https" .Values.httpScheme }}
   tls:
     - hosts:
@@ -21,57 +21,36 @@ spec:
   - host: "{{ .Values.cloudbeaverBaseDomain }}"
     http:
       paths:
-        - path: /(.*)(.*)
-          pathType: ImplementationSpecific
+        - path: /
+          pathType: Prefix
           backend:
             service:
               name: cloudbeaver-te
               port:
                 number: 8978
----
-apiVersion: networking.k8s.io/v1
-kind: Ingress
-metadata:
-  name: ingress-{{ .Release.Name }}-backend
-  annotations:
-    {{- $defaults := include "cbte.ingress-nginx.annotations.backend" . | fromYaml }}
-    {{- range $key, $value := mergeOverwrite $defaults (.Values.ingressAnnotations | default dict) }}
-    {{ $key }}: {{ $value | toString | quote }}
-    {{- end }}
-spec:
-  {{- if eq "https" .Values.httpScheme }}
-  tls:
-    - hosts:
-      - {{ .Values.cloudbeaverBaseDomain }}
-      secretName: {{ .Release.Name }}-ingress-tls
-  {{- end }}
-  rules:
-  - host: "{{ .Values.cloudbeaverBaseDomain }}"
-    http:
-      paths:
-        - path: /(dc/|dc$)(.*)
-          pathType: ImplementationSpecific
+        - path: /dc
+          pathType: Prefix
           backend:
             service:
               name: cloudbeaver-dc
               port:
                 number: 8970
-        - path: /(rm/|rm$)(.*)
-          pathType: ImplementationSpecific
+        - path: /rm
+          pathType: Prefix
           backend:
             service:
               name: cloudbeaver-rm
               port:
                 number: 8971
-        - path: /(qm/|qm$)(.*)
-          pathType: ImplementationSpecific
+        - path: /qm
+          pathType: Prefix
           backend:
             service:
               name: cloudbeaver-qm
               port:
                 number: 8972
-        - path: /(tm/|tm$)(.*)
-          pathType: ImplementationSpecific
+        - path: /tm
+          pathType: Prefix
           backend:
             service:
               name: cloudbeaver-tm
@@ -80,32 +59,10 @@ spec:
 {{ end }}
 
 {{- define "cbte.ingress-nginx.annotations" -}}
-{{- if eq "https" .Values.httpScheme }}
-ingress.kubernetes.io/ssl-redirect: "true"
-{{- end }}
-nginx.ingress.kubernetes.io/affinity: "cookie"
-nginx.ingress.kubernetes.io/affinity-mode: "persistent"
-nginx.ingress.kubernetes.io/session-cookie-name: "cb-node-id"
-nginx.ingress.kubernetes.io/session-cookie-path: "/"
-nginx.ingress.kubernetes.io/session-cookie-domain: "{{ .Values.cloudbeaverBaseDomain }}"
-nginx.ingress.kubernetes.io/session-cookie-change-on-failure: "true"
-nginx.ingress.kubernetes.io/session-cookie-secure: "true"
-nginx.ingress.kubernetes.io/session-cookie-max-age: "345600"
-nginx.ingress.kubernetes.io/proxy-body-size: "500m"
-nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
-nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
-nginx.ingress.kubernetes.io/rewrite-target: "/$1$2"
-nginx.ingress.kubernetes.io/use-regex: "true"
-{{- end }}
-
-{{- define "cbte.ingress-nginx.annotations.backend" -}}
-kubernetes.io/ingress.class: "nginx"
-{{- if eq "https" .Values.httpScheme }}
-ingress.kubernetes.io/ssl-redirect: "true"
-{{- end }}
-nginx.ingress.kubernetes.io/proxy-body-size: "500m"
-nginx.ingress.kubernetes.io/proxy-read-timeout: "3600"
-nginx.ingress.kubernetes.io/proxy-send-timeout: "3600"
-nginx.ingress.kubernetes.io/rewrite-target: "/$1$2"
-nginx.ingress.kubernetes.io/use-regex: "true"
+nginx.org/ssl-redirect: "{{ eq "https" .Values.httpScheme }}"
+nginx.org/websocket-services: "cloudbeaver-te,cloudbeaver-dc,cloudbeaver-rm,cloudbeaver-qm,cloudbeaver-tm"
+nginx.org/sticky-cookie-services: "serviceName=cloudbeaver-te cb-node-id expires=4d domain={{ .Values.cloudbeaverBaseDomain }} path=/{{ if eq "https" .Values.httpScheme }} secure{{ end }}"
+nginx.org/client-max-body-size: "500m"
+nginx.org/proxy-read-timeout: "3600s"
+nginx.org/proxy-send-timeout: "3600s"
 {{- end }}
