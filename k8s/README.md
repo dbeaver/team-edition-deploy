@@ -1,6 +1,7 @@
 ## Team Edition Helm chart for Kubernetes
 
 - [Minimum requirements](#minimum-requirements)
+- [Envoy Gateway](#envoy-gateway)
 - [F5 NGINX Ingress Controller](#f5-nginx-ingress-controller)
 - [Deployment](#deployment)
   - [How to run services](#how-to-run-services)
@@ -25,6 +26,22 @@
 * Linux or macOS as deploy host
 * `git` and `kubectl` installed
 * Helm and an ingress controller
+
+### Envoy Gateway
+
+Install [Envoy Gateway](https://gateway.envoyproxy.io/docs/tasks/quickstart/) with its Helm chart (tested with v1.8.0).
+The chart uses `sessionPersistence` in HTTPRoute, so the cluster needs the experimental-channel Gateway API CRDs. The Envoy Gateway Helm chart installs them. With standard-channel CRDs, the API server rejects or drops this field, and sticky sessions do not work.
+Run `kubectl get gatewayclass`. Set `envoyGatewayClass` to the name of an accepted class with controller `gateway.envoyproxy.io/gatewayclass-controller`.
+
+```yaml
+ingressController: envoy
+envoyGatewayClass: eg
+```
+
+The chart creates a Gateway, HTTPRoutes and a BackendTrafficPolicy instead of an Ingress. It ignores `ingressAnnotations`.
+Point `cloudbeaverBaseDomain` to the Gateway address. For `httpScheme: https`, provide the certificate files in `httpsCertPath`. The Gateway redirects HTTP to HTTPS.
+Envoy pins each session of the main service to a pod with the `cb-node-id` cookie for four days. The cookie stores the pod address, so scaling does not move existing sessions. If the pod is gone, Envoy picks another one and replaces the cookie. Envoy Gateway does not set the `Secure` attribute on this cookie. A separate route sends `/dc`, `/rm`, `/qm` and `/tm` to their services without changing the paths.
+Envoy supports WebSocket upgrades by default. The request and stream idle timeouts are one hour.
 
 ### F5 NGINX Ingress Controller
 

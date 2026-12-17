@@ -22,8 +22,10 @@ forwardProxy: false
 # Annotations for all application Ingress resources; override built-in values.
 ingressAnnotations: {}
 
-# Supported ingress controllers: aws-alb, nginx, haproxy
+# Supported ingress controllers: aws-alb, nginx, haproxy, envoy
 ingressController: nginx
+# Existing GatewayClass for Envoy Gateway.
+envoyGatewayClass: eg
 # Match controller.ingressClass.name in the F5 NGINX Ingress Controller OSS chart.
 nginxIngressClass: nginx
 # Domain name for ingress endpoint
