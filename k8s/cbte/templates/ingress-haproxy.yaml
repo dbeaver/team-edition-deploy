@@ -21,7 +21,7 @@ spec:
     http:
       paths:
         - path: /
-          pathType: Prefix
+          pathType: ImplementationSpecific
           backend:
             service:
               name: cloudbeaver-te
@@ -48,29 +48,29 @@ spec:
   - host: "{{ .Values.cloudbeaverBaseDomain }}"
     http:
       paths:
-        - path: /dc
-          pathType: Prefix
+        - path: /[dD][cC](/|%2[fF]|$)
+          pathType: ImplementationSpecific
           backend:
             service:
               name: cloudbeaver-dc
               port:
                 number: 8970
-        - path: /rm
-          pathType: Prefix
+        - path: /[rR][mM](/|%2[fF]|$)
+          pathType: ImplementationSpecific
           backend:
             service:
               name: cloudbeaver-rm
               port:
                 number: 8971
-        - path: /qm
-          pathType: Prefix
+        - path: /[qQ][mM](/|%2[fF]|$)
+          pathType: ImplementationSpecific
           backend:
             service:
               name: cloudbeaver-qm
               port:
                 number: 8972
-        - path: /tm
-          pathType: Prefix
+        - path: /[tT][mM](/|%2[fF]|$)
+          pathType: ImplementationSpecific
           backend:
             service:
               name: cloudbeaver-tm
@@ -79,17 +79,22 @@ spec:
 {{ end }}
 
 {{- define "cbte.ingress-haproxy.annotations" -}}
+kubernetes.io/ingress.class: "haproxy"
 haproxy-ingress.github.io/ingress.class: "haproxy"
+haproxy-ingress.github.io/path-type: "regex"
 {{- if eq "https" .Values.httpScheme }}
 haproxy-ingress.github.io/ssl-redirect: "true"
 {{- end }}
-haproxy-ingress.github.io/path-rewrite: "/"
-haproxy-ingress.github.io/cookie-persistence: "cb-node-id"
+haproxy-ingress.github.io/affinity: "cookie"
+haproxy-ingress.github.io/session-cookie-name: "cb-node-id"
+haproxy-ingress.github.io/session-cookie-keywords: "indirect nocache httponly{{ if eq "https" .Values.httpScheme }} secure{{ end }}"
 haproxy-ingress.github.io/proxy-body-size: "500m"
 {{- end }}
 
 {{- define "cbte.ingress-haproxy.annotations.backend" -}}
+kubernetes.io/ingress.class: "haproxy"
 haproxy-ingress.github.io/ingress.class: "haproxy"
+haproxy-ingress.github.io/path-type: "regex"
 {{- if eq "https" .Values.httpScheme }}
 haproxy-ingress.github.io/ssl-redirect: "true"
 {{- end }}

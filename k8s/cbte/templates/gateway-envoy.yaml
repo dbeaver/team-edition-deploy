@@ -62,14 +62,28 @@ spec:
     {{- range $service, $port := dict "dc" 8970 "rm" 8971 "qm" 8972 "tm" 8973 }}
     - matches:
         - path:
-            type: PathPrefix
-            value: /{{ $service }}
+            type: RegularExpression
+            value: "(?i)/{{ $service }}((/|%2F).*)?"
       backendRefs:
         - name: cloudbeaver-{{ $service }}
           port: {{ $port }}
     {{- end }}
     {{- end }}
 {{- end }}
+---
+# Pass the original request path to the services.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: ClientTrafficPolicy
+metadata:
+  name: {{ .Release.Name }}
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: {{ .Release.Name }}
+  path:
+    disableMergeSlashes: true
+    escapedSlashesAction: KeepUnchanged
 ---
 apiVersion: gateway.envoyproxy.io/v1alpha1
 kind: BackendTrafficPolicy
