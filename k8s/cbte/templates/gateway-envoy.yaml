@@ -62,8 +62,8 @@ spec:
     {{- range $service, $port := dict "dc" 8970 "rm" 8971 "qm" 8972 "tm" 8973 }}
     - matches:
         - path:
-            type: RegularExpression
-            value: "(?i)/{{ $service }}((/|%2F).*)?"
+            type: PathPrefix
+            value: /{{ $service }}
       backendRefs:
         - name: cloudbeaver-{{ $service }}
           port: {{ $port }}
