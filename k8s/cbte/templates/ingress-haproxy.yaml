@@ -1,8 +1,7 @@
 ---
 {{- if eq .Values.ingressController "haproxy" }}
 # This mode serves the built-in OpenShift router and HAProxy Ingress.
-# OpenShift ignores an Ingress with a foreign class and does not support regex paths.
-{{- $openshift := .Capabilities.APIVersions.Has "route.openshift.io/v1" }}
+# The annotations differ because OpenShift ignores an Ingress with a foreign class.
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -51,28 +50,28 @@ spec:
   - host: "{{ .Values.cloudbeaverBaseDomain }}"
     http:
       paths:
-        - path: {{ ternary "/dc" "/[dD][cC](/|%2[fF]|$)" $openshift }}
+        - path: /dc
           pathType: ImplementationSpecific
           backend:
             service:
               name: cloudbeaver-dc
               port:
                 number: 8970
-        - path: {{ ternary "/rm" "/[rR][mM](/|%2[fF]|$)" $openshift }}
+        - path: /rm
           pathType: ImplementationSpecific
           backend:
             service:
               name: cloudbeaver-rm
               port:
                 number: 8971
-        - path: {{ ternary "/qm" "/[qQ][mM](/|%2[fF]|$)" $openshift }}
+        - path: /qm
           pathType: ImplementationSpecific
           backend:
             service:
               name: cloudbeaver-qm
               port:
                 number: 8972
-        - path: {{ ternary "/tm" "/[tT][mM](/|%2[fF]|$)" $openshift }}
+        - path: /tm
           pathType: ImplementationSpecific
           backend:
             service:
@@ -89,7 +88,7 @@ router.openshift.io/cookie_name: "cb-node-id"
 {{- else }}
 kubernetes.io/ingress.class: "haproxy"
 haproxy-ingress.github.io/ingress.class: "haproxy"
-haproxy-ingress.github.io/path-type: "regex"
+haproxy-ingress.github.io/path-type: "prefix"
 {{- if eq "https" .Values.httpScheme }}
 haproxy-ingress.github.io/ssl-redirect: "true"
 {{- end }}
@@ -109,7 +108,7 @@ haproxy.router.openshift.io/set-forwarded-headers: "replace"
 {{- else }}
 kubernetes.io/ingress.class: "haproxy"
 haproxy-ingress.github.io/ingress.class: "haproxy"
-haproxy-ingress.github.io/path-type: "regex"
+haproxy-ingress.github.io/path-type: "prefix"
 {{- if eq "https" .Values.httpScheme }}
 haproxy-ingress.github.io/ssl-redirect: "true"
 {{- end }}
