@@ -32,9 +32,8 @@
 Install one controller before you deploy Team Edition. Set `ingressController` in `values.yaml` to match it.
 
 * **nginx** (default) - [F5 NGINX Ingress Controller OSS](https://docs.nginx.com/nginx-ingress-controller/install/helm/). Set `nginxIngressClass` to the IngressClass name (default: `nginx`). Sticky sessions require NGINX 1.29.6 or later.
-* **haproxy** - [HAProxy Ingress](https://haproxy-ingress.github.io/docs/getting-started/). Use the `haproxy` class.
+* **haproxy** - [HAProxy Ingress](https://haproxy-ingress.github.io/docs/getting-started/). Use the `haproxy` class. On OpenShift, this mode uses the built-in router, so you do not install a controller. See [OpenShift deployment](#openshift-deployment).
 * **envoy** - [Envoy Gateway](https://gateway.envoyproxy.io/docs/tasks/quickstart/). Install the experimental Gateway API CRDs for sticky sessions. Set `envoyGatewayClass` to the accepted GatewayClass name (default: `eg`).
-* **openshift** - The built-in OpenShift router. No controller to install. See [OpenShift deployment](#openshift-deployment).
 * **aws-alb** - [AWS Load Balancer Controller on EKS](../AWS/aws-eks/README.md). See [AWS ALB configuration](#aws-alb-configuration).
 
 To install the default controller on a new cluster with Kubernetes 1.25 or later, run:
@@ -81,8 +80,6 @@ Previously, the volumes were owned by the ‘root’ user, but now they are owne
 
 F5 ignores `nginx.ingress.kubernetes.io/*` keys. Replace them in `ingressAnnotations` with the matching [`nginx.org/*` keys](https://docs.nginx.com/nginx-ingress-controller/configuration/ingress-resources/advanced-configuration-with-annotations/). F5 rejects the whole Ingress if a `nginx.org/*` value is invalid, so check `kubectl describe ingress` after the upgrade.
 
-**OpenShift:** If you use the built-in router, change `ingressController` from `haproxy` to `openshift` before you upgrade. Otherwise OpenShift stops managing the Ingress: existing Routes no longer follow chart or certificate changes, and new installations get no Routes.
-
 Keep your existing `values.yaml` and database PVC. Do not copy the new `values.yaml.example` over it. The example selects PostgreSQL 18 for new installations; a chart without `postgres.image` keeps PostgreSQL 13. Changing the image does not migrate an existing database.
 
 1. Change directory to `team-edition-deploy/k8s/cbte`.
@@ -100,7 +97,7 @@ Run the Helm upgrade even if the rolling tag hasn’t changed. The chart refresh
 
 You need additional configuration changes to deploy Team Edition in OpenShift.
 
-1. In `values.yaml` change the `ingressController` value to `openshift`
+1. In `values.yaml` change the `ingressController` value to `haproxy`
 2. Add security context:
   Uncomment the following lines in `cloudbeaver-*.yaml` files in [templates/deployment](cbte/templates/deployment):
     ```yaml
@@ -111,7 +108,7 @@ You need additional configuration changes to deploy Team Edition in OpenShift.
           #     fsGroupChangePolicy: "Always"
     ```
 
-The OpenShift router matches `/dc`, `/rm`, `/qm` and `/tm` in lower case only. The router replaces client-supplied forwarded headers. If a trusted HTTP proxy is in front of it, set `haproxy.router.openshift.io/set-forwarded-headers: "append"` in `ingressAnnotations`.
+The OpenShift router matches `/dc`, `/rm`, `/qm` and `/tm` in lower case only. The router replaces client-supplied forwarded headers. The chart detects OpenShift by the `route.openshift.io/v1` API. If you render it without a cluster connection, pass `--api-versions route.openshift.io/v1` to `helm template`. If a trusted HTTP proxy is in front of the router, set `haproxy.router.openshift.io/set-forwarded-headers: "append"` in `ingressAnnotations`.
 
 #### Digital Ocean proxy configuration
 

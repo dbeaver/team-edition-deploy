@@ -1,5 +1,8 @@
 ---
 {{- if eq .Values.ingressController "haproxy" }}
+# This mode serves the built-in OpenShift router and HAProxy Ingress.
+# OpenShift ignores an Ingress with a foreign class and does not support regex paths.
+{{- $openshift := .Capabilities.APIVersions.Has "route.openshift.io/v1" }}
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -21,7 +24,7 @@ spec:
     http:
       paths:
         - path: /
-          pathType: ImplementationSpecific
+          pathType: {{ ternary "Prefix" "ImplementationSpecific" $openshift }}
           backend:
             service:
               name: cloudbeaver-te
@@ -48,29 +51,29 @@ spec:
   - host: "{{ .Values.cloudbeaverBaseDomain }}"
     http:
       paths:
-        - path: /[dD][cC](/|%2[fF]|$)
-          pathType: ImplementationSpecific
+        - path: {{ ternary "/dc" "/[dD][cC](/|%2[fF]|$)" $openshift }}
+          pathType: {{ ternary "Prefix" "ImplementationSpecific" $openshift }}
           backend:
             service:
               name: cloudbeaver-dc
               port:
                 number: 8970
-        - path: /[rR][mM](/|%2[fF]|$)
-          pathType: ImplementationSpecific
+        - path: {{ ternary "/rm" "/[rR][mM](/|%2[fF]|$)" $openshift }}
+          pathType: {{ ternary "Prefix" "ImplementationSpecific" $openshift }}
           backend:
             service:
               name: cloudbeaver-rm
               port:
                 number: 8971
-        - path: /[qQ][mM](/|%2[fF]|$)
-          pathType: ImplementationSpecific
+        - path: {{ ternary "/qm" "/[qQ][mM](/|%2[fF]|$)" $openshift }}
+          pathType: {{ ternary "Prefix" "ImplementationSpecific" $openshift }}
           backend:
             service:
               name: cloudbeaver-qm
               port:
                 number: 8972
-        - path: /[tT][mM](/|%2[fF]|$)
-          pathType: ImplementationSpecific
+        - path: {{ ternary "/tm" "/[tT][mM](/|%2[fF]|$)" $openshift }}
+          pathType: {{ ternary "Prefix" "ImplementationSpecific" $openshift }}
           backend:
             service:
               name: cloudbeaver-tm
@@ -79,6 +82,11 @@ spec:
 {{ end }}
 
 {{- define "cbte.ingress-haproxy.annotations" -}}
+{{- if .Capabilities.APIVersions.Has "route.openshift.io/v1" }}
+haproxy.router.openshift.io/timeout: "3600s"
+haproxy.router.openshift.io/set-forwarded-headers: "replace"
+router.openshift.io/cookie_name: "cb-node-id"
+{{- else }}
 kubernetes.io/ingress.class: "haproxy"
 haproxy-ingress.github.io/ingress.class: "haproxy"
 haproxy-ingress.github.io/path-type: "regex"
@@ -92,8 +100,13 @@ haproxy-ingress.github.io/proxy-body-size: "500m"
 haproxy-ingress.github.io/timeout-server: "1h"
 haproxy-ingress.github.io/config-backend: "http-request del-header Forwarded"
 {{- end }}
+{{- end }}
 
 {{- define "cbte.ingress-haproxy.annotations.backend" -}}
+{{- if .Capabilities.APIVersions.Has "route.openshift.io/v1" }}
+haproxy.router.openshift.io/timeout: "3600s"
+haproxy.router.openshift.io/set-forwarded-headers: "replace"
+{{- else }}
 kubernetes.io/ingress.class: "haproxy"
 haproxy-ingress.github.io/ingress.class: "haproxy"
 haproxy-ingress.github.io/path-type: "regex"
@@ -103,4 +116,5 @@ haproxy-ingress.github.io/ssl-redirect: "true"
 haproxy-ingress.github.io/proxy-body-size: "500m"
 haproxy-ingress.github.io/timeout-server: "1h"
 haproxy-ingress.github.io/config-backend: "http-request del-header Forwarded"
+{{- end }}
 {{- end }}
