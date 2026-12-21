@@ -24,7 +24,7 @@ spec:
     http:
       paths:
         - path: /
-          pathType: {{ ternary "Prefix" "ImplementationSpecific" $openshift }}
+          pathType: ImplementationSpecific
           backend:
             service:
               name: cloudbeaver-te
@@ -52,28 +52,28 @@ spec:
     http:
       paths:
         - path: {{ ternary "/dc" "/[dD][cC](/|%2[fF]|$)" $openshift }}
-          pathType: {{ ternary "Prefix" "ImplementationSpecific" $openshift }}
+          pathType: ImplementationSpecific
           backend:
             service:
               name: cloudbeaver-dc
               port:
                 number: 8970
         - path: {{ ternary "/rm" "/[rR][mM](/|%2[fF]|$)" $openshift }}
-          pathType: {{ ternary "Prefix" "ImplementationSpecific" $openshift }}
+          pathType: ImplementationSpecific
           backend:
             service:
               name: cloudbeaver-rm
               port:
                 number: 8971
         - path: {{ ternary "/qm" "/[qQ][mM](/|%2[fF]|$)" $openshift }}
-          pathType: {{ ternary "Prefix" "ImplementationSpecific" $openshift }}
+          pathType: ImplementationSpecific
           backend:
             service:
               name: cloudbeaver-qm
               port:
                 number: 8972
         - path: {{ ternary "/tm" "/[tT][mM](/|%2[fF]|$)" $openshift }}
-          pathType: {{ ternary "Prefix" "ImplementationSpecific" $openshift }}
+          pathType: ImplementationSpecific
           backend:
             service:
               name: cloudbeaver-tm
