@@ -14,9 +14,9 @@ Enter `dbeaver-te` or `dbeaver-te help` to see the help menu.
 
 ### Manager logs
 
-Manager logs are stored in `/opt/dbeaver-team-server/logs/dbeaver-te/manager.log`
-by default. Run `dbeaver-te help` to see the exact path.
-Include the log files when you contact support.
+Executed commands, their output, and container logs are stored in
+`/opt/dbeaver-team-server/logs/dbeaver-te/manager.log`.
+Include this file when you contact support. Container logs are stored as is, so check them for sensitive data first.
 
 The `stop` and `start` commands will help you easily manage the state of the cluster, stop or start it.
 
