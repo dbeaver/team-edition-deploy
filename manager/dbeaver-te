@@ -14,6 +14,7 @@ esac
 ARG="$1"
 TEAM_EDITION_BASE_DIR="/opt/dbeaver-team-server/team-edition-deploy"
 TEAM_EDITION_COMPOSE_DIR="$TEAM_EDITION_BASE_DIR/compose/cbte"
+LOG_FILE="/opt/dbeaver-team-server/logs/dbeaver-te/manager.log"
 TEAM_EDITION_IMAGE="cloudbeaver-dc"
 TEAM_EDITION_UPDATE_AVAILABLE=false
 
@@ -97,7 +98,33 @@ Usage: dbeaver-te [command]
 
 DBeaver TE server home directory: 
     $TEAM_EDITION_COMPOSE_DIR/
+
+Manager log:
+    $LOG_FILE
 EOF
+}
+
+log() {
+	echo "$(date +%FT%T%z) $*" >> "$LOG_FILE" || true
+}
+
+# Send `set -x` output to the log file only. Start a new log after 5 MiB and keep one previous file.
+initLog() {
+	local log_dir
+	log_dir=$(dirname "$LOG_FILE")
+	if ! (umask 077; mkdir -p "$log_dir" && find "$log_dir" -name manager.log -size +5M -exec mv {} {}.1 \; && : >> "$LOG_FILE") 2>/dev/null; then
+		echo "Warning: Cannot write manager log: $LOG_FILE" >&2
+		LOG_FILE=/dev/null
+	fi
+	exec 9>>"$LOG_FILE"
+	BASH_XTRACEFD=9
+	PS4='+ \D{%FT%T%z} '
+}
+
+# Save container states and logs, they are lost when containers are removed.
+logContainers() {
+	docker compose -f "$TEAM_EDITION_COMPOSE_DIR/$COMPOSE_FILE" ps -a >> "$LOG_FILE" 2>&1 || true
+	docker compose -f "$TEAM_EDITION_COMPOSE_DIR/$COMPOSE_FILE" logs --no-color --tail 500 >> "$LOG_FILE" 2>&1 || true
 }
 
 printSupportMessage() {
@@ -243,13 +270,16 @@ startCloudbeaver() {
 	checkCloudBeaverStatus
 	if [ "$TEAM_EDITION_STATUS" == false ]
 	then
+		set -x
 		docker compose \
 			-f "$TEAM_EDITION_COMPOSE_DIR/$COMPOSE_FILE" \
 			--env-file "$TEAM_EDITION_COMPOSE_DIR/.env" \
 			--project-directory "$TEAM_EDITION_COMPOSE_DIR/" \
 			up -d \
 			--remove-orphans \
-			--pull always
+			--pull always \
+			--quiet-pull
+		set +x
 
 		TEAM_EDITION_STATUS_RETRY=300
 		until [ $TEAM_EDITION_STATUS_RETRY -lt 0 ]
@@ -261,9 +291,13 @@ startCloudbeaver() {
 				break
 			fi
 			echo -n "."
-			let "TEAM_EDITION_STATUS_RETRY-=1"
+			TEAM_EDITION_STATUS_RETRY=$((TEAM_EDITION_STATUS_RETRY - 1))
 			sleep 1
 		done
+		if [ "$TEAM_EDITION_STATUS" != true ]; then
+			echo -e "\nERROR: DBeaver Team Edition Server is not ready, HTTP code: $CB_STATUS_RESULT"
+			return 1
+		fi
 	else
 		echo "DBeaver Team Edition Server already up."
 	fi
@@ -271,6 +305,8 @@ startCloudbeaver() {
 }
 
 stopCloudbeaver() {
+	set -x
+	logContainers
 	docker compose -f "$TEAM_EDITION_COMPOSE_DIR/$COMPOSE_FILE" down 
 	echo "DBeaver Team Edition Server stopped."
 }
@@ -278,6 +314,8 @@ stopCloudbeaver() {
 rollbackCloudBeaver() {
 	BACKUP_DIR="$1"
 	BACKUP_VERSION="$2"
+	set -x
+	logContainers
 
 	docker compose \
         -f "$TEAM_EDITION_COMPOSE_DIR/$COMPOSE_FILE" \
@@ -307,7 +345,9 @@ rollbackCloudBeaver() {
         --env-file "$TEAM_EDITION_COMPOSE_DIR/.env" \
         --project-directory "$TEAM_EDITION_COMPOSE_DIR/" \
         up -d \
-        --remove-orphans
+        --remove-orphans \
+        --quiet-pull
+	set +x
 
 	TEAM_EDITION_STATUS_RETRY=300
 	until [ $TEAM_EDITION_STATUS_RETRY -lt 0 ]; do
@@ -337,6 +377,7 @@ updateCloudbeaver() {
     [ "$(docker ps -a | grep $TEAM_EDITION_IMAGE)" ]
     # Check if update is available
     checkCloudBeaverUpdateVersion "$1" 
+    set -x
     
     if [ "$TEAM_EDITION_UPDATE_AVAILABLE" == true ]; then
         TIMESTAMP=$(date +%m-%d-%Y_%H-%M)
@@ -393,6 +434,7 @@ updateCloudbeaver() {
         fi
 
         # Stop team-edition-deploy
+        logContainers
         docker compose \
             -f "$TEAM_EDITION_COMPOSE_DIR/$COMPOSE_FILE" \
             --env-file "$TEAM_EDITION_COMPOSE_DIR/.env" \
@@ -451,7 +493,9 @@ updateCloudbeaver() {
         	up -d \
         	--remove-orphans \
 	        --pull always \
+	        --quiet-pull \
 	        || rollbackUpdate "Failed to start the new version"
+        set +x
         
         TEAM_EDITION_STATUS_RETRY=300
         until [ $TEAM_EDITION_STATUS_RETRY -lt 0 ]; do
@@ -466,7 +510,7 @@ updateCloudbeaver() {
         done
         
         # Rollback to previous version if team-edition-deploy failed to start during 5 minutes
-        echo -e "\nERROR: CloudBeaver failed to start. Rolling back to previous version..."
+        echo -e "\nERROR: CloudBeaver failed to start, HTTP code: $CB_STATUS_RESULT. Rolling back to previous version..."
         rollbackCloudBeaver "$BACKUP_DIR" "$TEAM_EDITION_TAG"
         printSupportMessage
         exit 1
@@ -476,6 +520,8 @@ updateCloudbeaver() {
 
 
 createBackup(){
+    export PGPASSWORD="$CLOUDBEAVER_DB_PASSWORD" # Before `set -x` to keep it out of the log
+    set -x
     PROJECT_NAME=$COMPOSE_PROJECT_NAME
     BACKUP_PATH="./backup/$PROJECT_NAME"_$(date +%d%m%Y)
     mkdir -p $BACKUP_PATH
@@ -491,7 +537,7 @@ createBackup(){
     if [ "$USE_EXTERNAL_DB" = false ]; then
         PG_SERVICE="postgres"
         DB_NAME="cloudbeaver"
-        docker exec -e PGPASSWORD="$CLOUDBEAVER_DB_PASSWORD" $PROJECT_NAME-"$PG_SERVICE"-1 pg_dump -h localhost $DB_NAME --username $CLOUDBEAVER_DB_USER --format c > $BACKUP_PATH/"$PG_SERVICE".backup
+        docker exec -e PGPASSWORD $PROJECT_NAME-"$PG_SERVICE"-1 pg_dump -h localhost $DB_NAME --username $CLOUDBEAVER_DB_USER --format c > $BACKUP_PATH/"$PG_SERVICE".backup
     fi
     
     CERT_VOLUME_PATH="/opt/domain-controller/conf/certificates"
@@ -503,6 +549,8 @@ createBackup(){
 }
 
 restoreBackup(){
+    export PGPASSWORD="$CLOUDBEAVER_DB_PASSWORD" # Before `set -x` to keep it out of the log
+    set -x
     ARCHIVE_PATH=$1 
 	PROJECT_NAME=$COMPOSE_PROJECT_NAME
     TEMP_DIR="./temp_restore"
@@ -539,7 +587,7 @@ restoreBackup(){
     DB_BACKUP="$BACKUP_DIR/postgres.backup"
     if [ -f "$DB_BACKUP" ]; then
         echo "Restoring PostgreSQL database..."
-        docker exec -i -e PGPASSWORD="$CLOUDBEAVER_DB_PASSWORD" $PROJECT_NAME-"postgres"-1 pg_restore -h localhost --dbname cloudbeaver --username $CLOUDBEAVER_DB_USER --clean --if-exists < "$DB_BACKUP"
+        docker exec -i -e PGPASSWORD $PROJECT_NAME-"postgres"-1 pg_restore -h localhost --dbname cloudbeaver --username $CLOUDBEAVER_DB_USER --clean --if-exists < "$DB_BACKUP"
     else
         echo "PostgreSQL backup file not found."
 		printSupportMessage
@@ -572,9 +620,11 @@ restoreBackup(){
         -f "$TEAM_EDITION_COMPOSE_DIR/$COMPOSE_FILE" \
         --env-file "$TEAM_EDITION_COMPOSE_DIR/.env" \
         --project-directory "$TEAM_EDITION_COMPOSE_DIR/" \
-        up -d
+        up -d \
+        --quiet-pull
 }
 
+runCommand() {
 case $1 in
 
   "help")
@@ -624,4 +674,23 @@ case $1 in
 		printHelp
 	fi
     ;;
+esac
+}
+
+case "$ARG" in
+	start|stop|update|createBackup|restoreBackup)
+		initLog
+		log "Started: dbeaver-te $*, current version $TEAM_EDITION_TAG"
+		runCommand "$@" 2>&1 | tee -a "$LOG_FILE"
+		CODE=${PIPESTATUS[0]}
+		if [ "$CODE" -ne 0 ]; then
+			logContainers
+			echo "Manager log: $LOG_FILE" >&2
+		fi
+		log "Finished with exit code $CODE"
+		exit "$CODE"
+		;;
+	*)
+		runCommand "$@"
+		;;
 esac
